@@ -19,69 +19,97 @@ async function doExportExcel({ selected, data, dateRange }) {
     const XLSX = await import('xlsx');
     const wb   = XLSX.utils.book_new();
 
-    const addSheet = (name, rows) => {
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), name);
-    };
-
     const desde = dateRange.from || 'inicio';
     const hasta = dateRange.to   || 'hoy';
 
-    // portada
-    addSheet('Info', [
-        ['Reporte Dashboard CRS'],
-        ['Período', `${desde} — ${hasta}`],
-        ['Generado', new Date().toLocaleDateString('es-SV')],
-    ]);
+    // Construimos todas las filas en una sola hoja
+    const rows = [];
 
+    // ── Portada ──
+    rows.push(['REPORTE DASHBOARD CRS']);
+    rows.push(['Período', `${desde} — ${hasta}`]);
+    rows.push(['Generado', new Date().toLocaleDateString('es-SV')]);
+    rows.push([]);
+
+    // ── KPIs ──
     if (selected.kpis) {
-        addSheet('KPIs', [
-            ['Métrica', 'Valor', 'Variación'],
-            ...data.kpis.map((k) => [k.label, k.value, k.delta]),
-        ]);
+        rows.push(['RESUMEN KPI']);
+        rows.push(['Métrica', 'Valor', 'Variación']);
+        data.kpis.forEach((k) => rows.push([k.label, k.value, k.delta]));
+        rows.push([]);
     }
+
+    // ── Tickets por mes ──
     if (selected.chart_mes) {
-        addSheet('Tickets por Mes', [
-            ['Mes', 'Abiertos', 'Resueltos'],
-            ...data.ticketsByMonth.map((r) => [r.mes, r.abiertos, r.resueltos]),
-        ]);
+        rows.push(['TICKETS POR MES']);
+        rows.push(['Mes', 'Abiertos', 'Resueltos']);
+        data.ticketsByMonth.forEach((r) => rows.push([r.mes, r.abiertos, r.resueltos]));
+        rows.push([]);
     }
+
+    // ── Por categoría ──
     if (selected.chart_cat) {
-        addSheet('Por Categoría', [
-            ['Categoría', 'Porcentaje (%)'],
-            ...data.byCategory.map((r) => [r.name, r.value]),
-        ]);
+        rows.push(['DISTRIBUCIÓN POR CATEGORÍA']);
+        rows.push(['Categoría', 'Porcentaje (%)']);
+        data.byCategory.forEach((r) => rows.push([r.name, `${r.value}%`]));
+        rows.push([]);
     }
+
+    // ── Por prioridad ──
     if (selected.chart_pri) {
-        addSheet('Por Prioridad', [
-            ['Prioridad', 'Total'],
-            ...data.byPriority.map((r) => [r.name, r.total]),
-        ]);
+        rows.push(['TICKETS POR PRIORIDAD']);
+        rows.push(['Prioridad', 'Total']);
+        data.byPriority.forEach((r) => rows.push([r.name, r.total]));
+        rows.push([]);
     }
+
+    // ── Resumen rápido ──
     if (selected.resumen) {
-        addSheet('Resumen Rápido', [
-            ['Métrica', 'Valor'],
-            ...data.resumen.map((r) => [r.l, r.n]),
-        ]);
+        rows.push(['RESUMEN RÁPIDO']);
+        rows.push(['Métrica', 'Valor']);
+        data.resumen.forEach((r) => rows.push([r.l, r.n]));
+        rows.push([]);
     }
+
+    // ── Agentes destacados ──
     if (selected.agentes) {
-        addSheet('Agentes', [
-            ['Agente', 'Tickets resueltos'],
-            ...data.agentes.map((a) => [a.name, a.tickets]),
-        ]);
+        rows.push(['AGENTES DESTACADOS']);
+        rows.push(['Agente', 'Tickets resueltos']);
+        data.agentes.forEach((a) => rows.push([a.name, a.tickets]));
+        rows.push([]);
     }
+
+    // ── Tabla de tickets ──
     if (selected.tabla) {
-        addSheet('Tickets Activos', [
-            ['Código', 'Asunto', 'Departamento', 'Prioridad'],
-            ...data.tickets.map((t) => [
-                t.id, t.subject, t.department_name ?? '—',
-                t.priority ?? 'No asignado',
-            ]),
-        ]);
+        rows.push(['TICKETS ACTIVOS']);
+        rows.push(['Código', 'Asunto', 'Departamento', 'Prioridad']);
+        data.tickets.forEach((t) => rows.push([
+            t.id,
+            t.subject,
+            t.department_name ?? '—',
+            t.priority ?? 'No asignado',
+        ]));
+        rows.push([]);
     }
 
-    XLSX.writeFile(wb, `Dashboard_CRS_${desde}_${hasta}.xlsx`);
-}
+   const ws = XLSX.utils.aoa_to_sheet(rows);
 
+    // Anchos de columna
+    ws['!cols'] = [{ wch: 32 }, { wch: 48 }, { wch: 22 }, { wch: 16 }];
+
+    // Fusionar celdas de títulos de sección (columnas A–D)
+    // Recorremos las filas buscando las que son títulos (array de 1 elemento en mayúsculas)
+    const merges = [];
+    rows.forEach((row, i) => {
+        if (row.length === 1 && typeof row[0] === 'string' && row[0] === row[0].toUpperCase() && row[0].trim() !== '') {
+            merges.push({ s: { r: i, c: 0 }, e: { r: i, c: 3 } });
+        }
+    });
+    if (merges.length) ws['!merges'] = merges;
+
+    XLSX.utils.book_append_sheet(wb, ws, 'Reporte');
+    XLSX.writeFile(wb, `Reporte_General_${desde}_${hasta}.xlsx`);
+}
 // ─── PDF con jsPDF (texto + tablas, sin imágenes) ─────────────────────────────
 
 async function doExportPDF({ selected, data, dateRange }) {
@@ -215,7 +243,7 @@ async function doExportPDF({ selected, data, dateRange }) {
         doc.text(`Página ${p} de ${total}`, W / 2, H - 6, { align: 'center' });
     }
 
-    doc.save(`Dashboard_CRS_${desde}_${hasta}.pdf`);
+    doc.save(`Reporte_General_${desde}_${hasta}.pdf`);
 }
 
 // ─── modal ────────────────────────────────────────────────────────────────────
